@@ -1,0 +1,230 @@
+<!doctype html>
+<meta charset="utf-8" />
+<style>
+  html, body {
+    margin: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: transparent;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  .pet {
+    position: absolute;
+    bottom: 6px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 84px;
+    height: 110px;
+    will-change: transform;
+    cursor: grab;
+  }
+  .pet.grabbed { cursor: grabbing; }
+
+  .flip { transform: scaleX(-1); transform-origin: 50% 50%; }
+
+  .inner {
+    position: absolute;
+    inset: 0;
+    transform-origin: 50% 100%;
+    animation: waddle var(--dur, 0.9s) ease-in-out infinite;
+  }
+  .inner.hop { animation: hop 0.5s ease; }
+  /* 暂停时停掉所有走路/摇摆/影子/眨眼动画，方便截图 */
+  body.paused .inner, body.paused .shadow, body.paused .eye { animation: none !important; }
+
+  .pet svg { display: block; width: 84px; height: 96px; }
+
+  .shadow {
+    position: absolute;
+    bottom: 2px;
+    left: 50%;
+    width: 52px;
+    height: 11px;
+    transform: translateX(-50%);
+    background: rgba(0, 0, 0, 0.16);
+    border-radius: 50%;
+    filter: blur(2px);
+    animation: shadow var(--dur, 0.9s) ease-in-out infinite;
+  }
+
+  @keyframes waddle {
+    0%, 100% { transform: translateY(0) rotate(-3.5deg); }
+    50%      { transform: translateY(-5px) rotate(3.5deg); }
+  }
+  @keyframes shadow {
+    0%, 100% { transform: translateX(-50%) scale(1);   opacity: 0.16; }
+    50%      { transform: translateX(-50%) scale(0.8); opacity: 0.09; }
+  }
+  @keyframes hop {
+    0%   { transform: translateY(0); }
+    30%  { transform: translateY(-26px) scaleY(1.06); }
+    60%  { transform: translateY(0) scaleY(0.92); }
+    100% { transform: translateY(0); }
+  }
+
+  /* 眨眼 */
+  .eye { transform-box: fill-box; transform-origin: center; animation: blink 4.2s infinite; }
+  @keyframes blink {
+    0%, 93%, 100% { transform: scaleY(1); }
+    96%           { transform: scaleY(0.12); }
+  }
+
+  /* 点击冒出来的爱心 */
+  .heart {
+    position: fixed;
+    font-size: 18px;
+    pointer-events: none;
+    animation: floatUp 1.1s ease-out forwards;
+    z-index: 999;
+  }
+  @keyframes floatUp {
+    0%   { transform: translateY(0) scale(0.6); opacity: 0; }
+    20%  { opacity: 1; }
+    100% { transform: translateY(-46px) scale(1.1); opacity: 0; }
+  }
+</style>
+
+<div id="stage"></div>
+
+<script>
+  // 三只宠物的画 + 动画时长
+  const SVGS = {
+    cat: { dur: '0.9s', svg: `
+      <svg viewBox="0 0 84 96">
+        <path d="M22 24 L17 4 L36 17 Z" fill="#fff"/>
+        <path d="M62 24 L67 4 L48 17 Z" fill="#fff"/>
+        <path d="M22 24 L20 11 L31 19 Z" fill="#ffd4e0"/>
+        <path d="M62 24 L64 11 L53 19 Z" fill="#ffd4e0"/>
+        <path d="M70 70 q16 -2 11 -20 q-2 -7 -8 -4 q5 14 -6 17 Z" fill="#fff"/>
+        <ellipse cx="42" cy="58" rx="28" ry="27" fill="#ffffff"/>
+        <ellipse cx="42" cy="63" rx="28" ry="22" fill="#fff3f6"/>
+        <circle cx="32" cy="55" r="3.2" fill="#5b4a52" class="eye"/>
+        <circle cx="52" cy="55" r="3.2" fill="#5b4a52" class="eye"/>
+        <circle cx="26" cy="63" r="4" fill="#ffc2d2"/>
+        <circle cx="58" cy="63" r="4" fill="#ffc2d2"/>
+        <path d="M40 61 q2 2 4 0" stroke="#5b4a52" stroke-width="1.6" fill="none" stroke-linecap="round"/>
+      </svg>` },
+    duck: { dur: '0.78s', svg: `
+      <svg viewBox="0 0 84 96">
+        <ellipse cx="40" cy="60" rx="27" ry="26" fill="#ffd84d"/>
+        <ellipse cx="40" cy="65" rx="27" ry="21" fill="#ffe27a"/>
+        <ellipse cx="34" cy="64" rx="13" ry="11" fill="#fdcb2e"/>
+        <path d="M62 56 L80 61 L62 67 Z" fill="#ff9f43"/>
+        <path d="M62 60 L73 62.5 L62 65 Z" fill="#f08a2e"/>
+        <circle cx="50" cy="52" r="3.2" fill="#5b4a52" class="eye"/>
+        <circle cx="44" cy="60" r="3.5" fill="#ffb6b0"/>
+      </svg>` },
+    ghost: { dur: '1.05s', svg: `
+      <svg viewBox="0 0 84 96">
+        <path d="M12 56 Q12 22 42 22 Q72 22 72 56 L72 84
+                 Q66 76 60 84 Q54 92 48 84 Q42 76 36 84
+                 Q30 92 24 84 Q18 76 12 84 Z"
+              fill="#c9b6f7" opacity="0.96"/>
+        <path d="M12 56 Q12 22 42 22 Q72 22 72 56 L72 64 L12 64 Z" fill="#d7c8fa" opacity="0.7"/>
+        <circle cx="33" cy="48" r="3.4" fill="#4b3c63" class="eye"/>
+        <circle cx="51" cy="48" r="3.4" fill="#4b3c63" class="eye"/>
+        <ellipse cx="27" cy="56" rx="4.5" ry="3" fill="#f5a9c9" opacity="0.8"/>
+        <ellipse cx="57" cy="56" rx="4.5" ry="3" fill="#f5a9c9" opacity="0.8"/>
+      </svg>` },
+  };
+
+  const id = window.pets.petId;
+  const def = SVGS[id] || SVGS.cat;
+
+  // 搭好这一只宠物的 DOM
+  const stage = document.getElementById('stage');
+  const pet = document.createElement('div');
+  pet.className = 'pet';
+  pet.style.setProperty('--dur', def.dur);
+  pet.innerHTML = `<div class="shadow"></div><div class="inner">${def.svg}</div>`;
+  stage.appendChild(pet);
+  const inner = pet.querySelector('.inner');
+
+  // 主进程通知转向时，翻转朝向
+  window.pets.onFace((dir) => {
+    pet.classList.toggle('flip', dir < 0);
+  });
+
+  // 暂停状态：停掉/恢复动画
+  window.pets.onPaused((v) => {
+    document.body.classList.toggle('paused', v);
+  });
+
+  // 双击任意宠物：暂停/继续走动（截图时用）
+  document.addEventListener('dblclick', (e) => {
+    e.preventDefault();
+    window.pets.togglePause();
+  });
+
+  // —— 鼠标穿透：鼠标在窗口里（=在宠物附近）就关闭穿透，可点可拖；离开就恢复穿透 —— //
+  let interactive = false;
+  function setInteractive(on) {
+    if (on === interactive) return;
+    interactive = on;
+    window.pets.setIgnore(!on);
+  }
+  // 鼠标进出窗口
+  document.addEventListener('mouseover', () => setInteractive(true));
+  document.addEventListener('mouseout', (e) => {
+    if (!e.relatedTarget) setInteractive(false);
+  });
+
+  // —— 拖拽 + 点击 —— //
+  let dragging = false, moved = false, lastX = 0, lastY = 0, downX = 0, downY = 0;
+
+  document.addEventListener('mousedown', (e) => {
+    if (e.button !== 0) return;
+    dragging = true; moved = false;
+    lastX = e.screenX; lastY = e.screenY;
+    downX = e.screenX; downY = e.screenY;
+    pet.classList.add('grabbed');
+    window.pets.dragStart();
+  });
+
+  document.addEventListener('mousemove', (e) => {
+    if (!dragging) return;
+    const dx = e.screenX - lastX;
+    const dy = e.screenY - lastY;
+    lastX = e.screenX; lastY = e.screenY;
+    if (Math.abs(e.screenX - downX) > 4 || Math.abs(e.screenY - downY) > 4) moved = true;
+    window.pets.dragMove(dx, dy);
+  });
+
+  document.addEventListener('mouseup', () => {
+    if (!dragging) return;
+    dragging = false;
+    pet.classList.remove('grabbed');
+    window.pets.dragEnd();
+    if (!moved) react(); // 几乎没移动 = 点了一下
+  });
+
+  // 右键退出
+  document.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    window.pets.showMenu();
+  });
+
+  // 点一下：蹦一下 + 冒爱心
+  const EMOJI = ['💗', '💛', '💜', '✨', '🩷'];
+  function react() {
+    inner.classList.remove('hop');
+    void inner.offsetWidth;
+    inner.classList.add('hop');
+    setTimeout(() => inner.classList.remove('hop'), 520);
+
+    const r = pet.getBoundingClientRect();
+    for (let i = 0; i < 5; i++) {
+      const h = document.createElement('div');
+      h.className = 'heart';
+      h.textContent = EMOJI[i % EMOJI.length];
+      h.style.left = r.left + r.width / 2 + (Math.random() * 36 - 18) + 'px';
+      h.style.top = r.top + 12 + 'px';
+      h.style.animationDelay = i * 45 + 'ms';
+      document.body.appendChild(h);
+      setTimeout(() => h.remove(), 1200);
+    }
+  }
+</script>

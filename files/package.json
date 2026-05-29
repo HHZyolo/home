@@ -1,0 +1,15 @@
+{
+  "name": "desktop-pets",
+  "productName": "桌面小宠物",
+  "version": "1.0.0",
+  "description": "三只可爱的桌面宠物，沿屏幕底部左右溜达",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "build": "electron-packager . \"桌面小宠物\" --platform=darwin --arch=universal --out=dist --overwrite --app-bundle-id=com.desktoppets.app --prune=true"
+  },
+  "devDependencies": {
+    "electron": "^41.0.0",
+    "electron-packager": "^17.1.2"
+  }
+}
